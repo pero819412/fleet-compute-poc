@@ -1,0 +1,24 @@
+name: poc
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Machine specs
+        run: |
+          echo "== CPU =="; nproc; grep -m1 'model name' /proc/cpuinfo
+          echo "== MEM =="; free -h
+          echo "== DISK =="; df -h / | tail -1
+          echo "== OS =="; uname -a; python3 --version
+      - name: CPU micro-benchmark (single core, fixed work)
+        run: |
+          python3 - <<'PY'
+          import hashlib, time
+          t = time.time(); n = 0
+          while time.time() - t < 20:
+              hashlib.sha256(b'x' * 1024).digest(); n += 1
+          print(f"sha256 1KiB x{n} in 20s -> {n/20:,.0f} hashes/s")
+          PY
