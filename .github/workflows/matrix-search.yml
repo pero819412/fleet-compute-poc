@@ -1,7 +1,7 @@
 name: matrix-search
 # Reusable split -> parallel -> aggregate pattern for fleet search jobs.
-# Split a numeric range across N matrix shards, each sieves its slice and
-# uploads a partial result; the aggregate job sums the partials.
+# Split a numeric range across N matrix shards; each shard sieves its slice
+# and uploads a uniquely-named partial result; the aggregate job sums them.
 on:
   workflow_dispatch:
     inputs:
@@ -20,7 +20,7 @@ jobs:
       - id: mk
         run: |
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
-          import json, os
+          import json
           n = int("${{ inputs.shards }}")
           print("matrix=" + json.dumps({"shard": list(range(n))}))
           PY
@@ -44,13 +44,13 @@ jobs:
               if sieve[i]:
                   sieve[i*i:end:i] = b"\x00" * ((end - 1 - i*i) // i + 1)
           count = sum(sieve[start:end])
-          open("result.txt", "w").write(f"{shard} {count}\n")
+          open(f"result-{shard}.txt", "w").write(f"{shard} {count}\n")
           print(f"shard {shard}: [{start}, {end}) -> {count} primes")
           PY
       - uses: actions/upload-artifact@v4
         with:
           name: shard-${{ matrix.shard }}
-          path: result.txt
+          path: result-${{ matrix.shard }}.txt
   aggregate:
     needs: search
     runs-on: ubuntu-latest
@@ -62,7 +62,5 @@ jobs:
           path: partials
       - name: Sum partials
         run: |
-          # merge-multiple flattens files with the same name; results were
-          # uploaded per shard, so re-collect via artifact list fallback:
-          cat partials/result.txt 2>/dev/null || true
-          echo "---- aggregated from per-shard logs is authoritative in v1 ----"
+          ls partials
+          awk '{s += $2} {print "partial:", $0} END {print "TOTAL:", s}' partials/result-*.txt
