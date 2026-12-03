@@ -1,7 +1,8 @@
-"""PLY 色付け変換ツールの CustomTkinter 画面（v2、見た目刷新版）。"""
+"""PLY 色付け変換ツールの CustomTkinter 画面（v2.1、起動時の更新チェック付き）。"""
 
 import threading
 import tkinter as tk
+import webbrowser
 from pathlib import Path
 from queue import Empty, SimpleQueue
 from tkinter import filedialog, font
@@ -9,10 +10,17 @@ from tkinter import filedialog, font
 import customtkinter as ctk
 
 import convert_core
+import update_check
 
 
 TITLE = "PLY色付け変換ツール"
-VERSION = "v2.0"
+VERSION = "v2.1"
+LOCAL_VERSION = "2.1.0"
+# 起動時に1回だけ取りに行く版情報ファイルの置き場所。
+# 案内先 URL はこのファイルの中身で切り替えるため、exe の作り直しは不要。
+VERSION_INFO_URL = (
+    "https://raw.githubusercontent.com/pero819412/fleet-compute-poc/main/ply-gui/version.json"
+)
 WAIT_MESSAGE = "変換中です。そのままお待ちください"
 NO_SELECTION = "まだ選ばれていません"
 
@@ -159,10 +167,31 @@ class PlyGui:
         self._pack_wrapped(self.open_error, feedback_inner, pady=(10, 0))
         self._clear_feedback()
 
+        # 新しい版があるときだけ出す控えめな通知バー（通常は隠れている）。
+        self.update_url = None
+        self.update_bar = ctk.CTkFrame(page, fg_color="#EAF0FE", corner_radius=12)
+        update_inner = ctk.CTkFrame(self.update_bar, fg_color="transparent")
+        update_inner.pack(fill="x", padx=16, pady=10)
         ctk.CTkLabel(
+            update_inner, text="新しい版があります", text_color=TEXT, anchor="w",
+            font=ctk.CTkFont(self.family, 14, "bold"),
+        ).pack(side="left")
+        self.update_button = ctk.CTkButton(
+            update_inner, text="ダウンロードページを開く", command=self._open_update_page,
+            height=36, corner_radius=10, fg_color=ACCENT, hover_color=ACCENT_HOVER,
+            text_color="#FFFFFF", font=ctk.CTkFont(self.family, 13, "bold"),
+        )
+        self.update_button.pack(side="right")
+
+        self.version_label = ctk.CTkLabel(
             page, text=VERSION, text_color=MUTED, anchor="e",
             font=ctk.CTkFont(self.family, 12),
-        ).pack(anchor="e", pady=(10, 0))
+        )
+        self.version_label.pack(anchor="e", pady=(10, 0))
+
+        # 起動時の更新チェックは裏で1回だけ行い、失敗しても何も出さない。
+        self.update_result = SimpleQueue()
+        self.root.after(800, self._begin_update_check)
 
     def _draw_dropzone(self, event):
         canvas = self.drop_canvas
@@ -357,6 +386,30 @@ class PlyGui:
         self.open_button.configure(state="normal")
         if not opened:
             self.open_error.pack(fill="x", pady=(10, 0))
+
+    def _begin_update_check(self):
+        def run_check():
+            info = update_check.check_for_update(
+                LOCAL_VERSION, update_check.fetch_version_info, VERSION_INFO_URL
+            )
+            self.update_result.put(info)
+
+        threading.Thread(target=run_check, daemon=True).start()
+        self.root.after(200, self._poll_update_check)
+
+    def _poll_update_check(self):
+        try:
+            info = self.update_result.get_nowait()
+        except Empty:
+            self.root.after(200, self._poll_update_check)
+            return
+        if info:
+            self.update_url = info["url"]
+            self.update_bar.pack(fill="x", pady=(14, 0), before=self.version_label)
+
+    def _open_update_page(self):
+        if self.update_url:
+            webbrowser.open(self.update_url)
 
 
 def main():
