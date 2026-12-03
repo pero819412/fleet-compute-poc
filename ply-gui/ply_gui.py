@@ -1,28 +1,37 @@
-"""PLY 色付け変換ツールの Tkinter 画面。"""
+"""PLY 色付け変換ツールの CustomTkinter 画面（v2、見た目刷新版）。"""
 
 import threading
 import tkinter as tk
 from pathlib import Path
 from queue import Empty, SimpleQueue
-from tkinter import filedialog, font, ttk
+from tkinter import filedialog, font
+
+import customtkinter as ctk
 
 import convert_core
 
 
 TITLE = "PLY色付け変換ツール"
+VERSION = "v2.0"
 WAIT_MESSAGE = "変換中です。そのままお待ちください"
 NO_SELECTION = "まだ選ばれていません"
 
-BACKGROUND = "#ECF2EF"
-WHITE = "#FFFFFF"
-TEXT = "#20362F"
-MUTED = "#485D54"
-GREEN = "#206047"
-GREEN_ACTIVE = "#184B38"
-PALE_GREEN = "#E7F2EB"
-WARNING = "#945100"
-PALE_WARNING = "#FFF2DE"
-FOCUS = "#43816B"
+BACKGROUND = "#F2F3F5"
+CARD = "#FFFFFF"
+TEXT = "#1B1E24"
+MUTED = "#68707C"
+ACCENT = "#2563EB"
+ACCENT_HOVER = "#1D4ED8"
+ACCENT_DISABLED = "#C3CCDB"
+SECONDARY = "#E9EDF3"
+SECONDARY_HOVER = "#D9E1EC"
+SECONDARY_DISABLED_TEXT = "#9AA3B2"
+DROPZONE_FILL = "#F8FAFC"
+DROPZONE_BORDER = "#B9C6DA"
+SUCCESS = "#178A4C"
+SUCCESS_BG = "#EAF7EE"
+WARNING = "#A15C05"
+WARNING_BG = "#FFF3DC"
 
 # 変換の工程が切り替わっても進捗がゼロに戻らないようにする。
 # 最後の 5% は出力の保存が完了するまで残す。
@@ -34,98 +43,150 @@ PROGRESS_RANGES = {
 
 
 class PlyGui:
-    def __init__(self, root: tk.Tk):
+    def __init__(self, root: ctk.CTk):
         self.root = root
         self.selection = None
         self.output_folder = None
         self.open_request = None
 
         root.title(TITLE)
-        root.configure(bg=BACKGROUND)
+        root.configure(fg_color=BACKGROUND)
         root.minsize(700, 0)
 
         families = set(font.families(root))
         default_family = font.nametofont("TkDefaultFont", root=root).actual("family")
         self.family = next(
-            (family for family in ("Yu Gothic UI", "Meiryo", "Hiragino Sans", "Noto Sans CJK JP")
+            (family for family in ("Yu Gothic UI", "Meiryo UI", "Meiryo", "Hiragino Sans", "Noto Sans CJK JP")
              if family in families),
             default_family,
         )
-        self.button_font = (self.family, 15, "bold")
 
-        style = ttk.Style(root)
-        style.configure("Conversion.Horizontal.TProgressbar", thickness=12)
+        page = ctk.CTkFrame(root, fg_color="transparent")
+        page.pack(fill="both", expand=True, padx=28, pady=24)
 
-        page = tk.Frame(root, bg=BACKGROUND, padx=28, pady=24)
-        page.pack(fill="both", expand=True)
-        self._label(page, TITLE, bg=BACKGROUND, size=26, bold=True).pack(anchor="w")
-        self._label(
-            page, "テクスチャ付きの PLY を、色付き PLY に変換します", bg=BACKGROUND, fg=MUTED
-        ).pack(anchor="w", pady=(2, 18))
+        header = ctk.CTkFrame(page, fg_color="transparent")
+        header.pack(fill="x", pady=(0, 18))
+        icon = ctk.CTkFrame(header, width=48, height=48, corner_radius=12, fg_color=ACCENT)
+        icon.pack(side="left")
+        icon.pack_propagate(False)
+        ctk.CTkLabel(
+            icon, text="PLY", text_color="#FFFFFF",
+            font=ctk.CTkFont(self.family, 15, "bold"),
+        ).place(relx=0.5, rely=0.5, anchor="center")
+        headings = ctk.CTkFrame(header, fg_color="transparent")
+        headings.pack(side="left", padx=(14, 0))
+        ctk.CTkLabel(
+            headings, text=TITLE, text_color=TEXT, anchor="w",
+            font=ctk.CTkFont(self.family, 25, "bold"),
+        ).pack(anchor="w")
+        ctk.CTkLabel(
+            headings, text="テクスチャ付きの PLY を、色付き PLY に変換します",
+            text_color=MUTED, anchor="w", font=ctk.CTkFont(self.family, 14),
+        ).pack(anchor="w", pady=(2, 0))
 
-        card = tk.Frame(page, bg=WHITE, padx=20, pady=20)
+        card = ctk.CTkFrame(page, fg_color=CARD, corner_radius=16)
         card.pack(fill="x")
-        self._label(card, "変換したい PLY ファイルを選んでください", size=17, bold=True).pack(
-            anchor="w", pady=(0, 10)
-        )
+        inner = ctk.CTkFrame(card, fg_color="transparent")
+        inner.pack(fill="x", padx=24, pady=22)
+        ctk.CTkLabel(
+            inner, text="変換したい PLY ファイルを選んでください", text_color=TEXT,
+            anchor="w", font=ctk.CTkFont(self.family, 17, "bold"),
+        ).pack(anchor="w", pady=(0, 12))
 
-        choices = tk.Frame(card, bg=WHITE)
+        choices = ctk.CTkFrame(inner, fg_color="transparent")
         choices.pack(fill="x")
-        choices.rowconfigure(0, minsize=52)
-        choices.columnconfigure((0, 1), weight=1)
+        choices.columnconfigure((0, 1), weight=1, uniform="choices")
         self.file_button = self._button(choices, "ファイルを選ぶ", self._choose_file)
-        self.file_button.grid(row=0, column=0, sticky="nsew", padx=(0, 5))
+        self.file_button.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
         self.folder_button = self._button(
             choices, "フォルダを選ぶ（まとめて変換）", self._choose_folder
         )
-        self.folder_button.grid(row=0, column=1, sticky="nsew", padx=(5, 0))
+        self.folder_button.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
 
-        selection_box = tk.Frame(card, bg=BACKGROUND, padx=12, pady=8)
-        selection_box.pack(fill="x", pady=(12, 14))
-        self.selection_label = self._label(
-            selection_box, NO_SELECTION, bg=BACKGROUND, fg=MUTED, size=16, bold=True
+        self.dropzone = tk.Frame(inner, bg=CARD, height=92, highlightthickness=0, bd=0)
+        self.dropzone.pack(fill="x", pady=(14, 16))
+        self.dropzone.pack_propagate(False)
+        self.drop_canvas = tk.Canvas(
+            self.dropzone, bg=CARD, highlightthickness=0, bd=0
         )
-        self._pack_wrapped(self.selection_label, selection_box)
-
-        self.start_button = self._button(card, "変換をはじめる", self._start_conversion, primary=True)
-        self.start_button.pack(fill="x", ipady=8)
-        self.start_button.configure(state="disabled")
-
-        self.feedback = tk.Frame(page, bg=WHITE, padx=20, pady=14)
-        self.status_label = self._label(self.feedback, "", size=18, bold=True)
-        self._pack_wrapped(self.status_label, self.feedback)
-
-        self.progress_bar = ttk.Progressbar(
-            self.feedback, maximum=100, style="Conversion.Horizontal.TProgressbar"
+        self.drop_canvas.pack(fill="both", expand=True)
+        self.selection_label = tk.Label(
+            self.dropzone, text=NO_SELECTION, bg=DROPZONE_FILL, fg=MUTED,
+            font=(self.family, 16, "bold"), justify="center",
         )
-        self.path_label = self._label(self.feedback, "", bg=PALE_GREEN, fg=TEXT)
-        self._pack_wrapped(self.path_label, self.feedback, pady=(3, 0))
+        self.selection_label.place(relx=0.5, rely=0.5, anchor="center")
+        self.dropzone.bind("<Configure>", self._draw_dropzone)
 
-        self.result_actions = tk.Frame(self.feedback, bg=PALE_GREEN)
-        self.result_actions.rowconfigure(0, minsize=52)
-        self.result_actions.columnconfigure((0, 1), weight=1)
+        self.start_button = ctk.CTkButton(
+            inner, text="変換をはじめる", command=self._start_conversion,
+            height=64, corner_radius=14, fg_color=ACCENT_DISABLED, hover_color=ACCENT_HOVER,
+            text_color="#FFFFFF", text_color_disabled="#FFFFFF",
+            font=ctk.CTkFont(self.family, 20, "bold"), state="disabled",
+        )
+        self.start_button.pack(fill="x")
+
+        self.feedback = ctk.CTkFrame(page, fg_color=CARD, corner_radius=16)
+        feedback_inner = ctk.CTkFrame(self.feedback, fg_color="transparent")
+        feedback_inner.pack(fill="x", padx=24, pady=18)
+        self.status_label = self._label(feedback_inner, "", size=18, bold=True)
+        self._pack_wrapped(self.status_label, feedback_inner)
+
+        self.progress_bar = ctk.CTkProgressBar(
+            feedback_inner, height=14, corner_radius=7,
+            progress_color=ACCENT, fg_color="#E1E7F0",
+        )
+        self.path_label = self._label(feedback_inner, "")
+        self._pack_wrapped(self.path_label, feedback_inner, pady=(6, 0))
+
+        self.result_actions = ctk.CTkFrame(feedback_inner, fg_color="transparent")
+        self.result_actions.columnconfigure((0, 1), weight=1, uniform="actions")
         self.open_button = self._button(
-            self.result_actions, "保存先のフォルダを開く", self._open_output_folder, bg=WHITE
+            self.result_actions, "保存先のフォルダを開く", self._open_output_folder,
+            fg_color="#FFFFFF", hover_color="#F2F5F9",
         )
-        self.open_button.grid(row=0, column=0, sticky="nsew", padx=(0, 5))
+        self.open_button.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
         self.reset_button = self._button(
-            self.result_actions, "もう1つ変換する", self._reset, bg=WHITE
+            self.result_actions, "もう1つ変換する", self._reset,
+            fg_color="#FFFFFF", hover_color="#F2F5F9",
         )
-        self.reset_button.grid(row=0, column=1, sticky="nsew", padx=(5, 0))
+        self.reset_button.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
 
         self.open_error = self._label(
-            self.feedback,
+            feedback_inner,
             "保存先のフォルダを開けませんでした。上に表示された保存先を確認してください。",
-            bg=PALE_GREEN,
             fg=WARNING,
         )
-        self._pack_wrapped(self.open_error, self.feedback, pady=(8, 0))
+        self._pack_wrapped(self.open_error, feedback_inner, pady=(10, 0))
         self._clear_feedback()
 
-    def _label(self, parent, text, *, bg=WHITE, fg=TEXT, size=14, bold=False):
-        return tk.Label(
-            parent, text=text, bg=bg, fg=fg, anchor="w", justify="left", padx=0, pady=0,
-            font=(self.family, size, "bold" if bold else "normal"),
+        ctk.CTkLabel(
+            page, text=VERSION, text_color=MUTED, anchor="e",
+            font=ctk.CTkFont(self.family, 12),
+        ).pack(anchor="e", pady=(10, 0))
+
+    def _draw_dropzone(self, event):
+        canvas = self.drop_canvas
+        canvas.delete("all")
+        width, height = event.width, event.height
+        if width < 10 or height < 10:
+            return
+        radius = 14
+        x1, y1, x2, y2 = 2, 2, width - 2, height - 2
+        points = [
+            x1 + radius, y1, x2 - radius, y1, x2, y1, x2, y1 + radius,
+            x2, y2 - radius, x2, y2, x2 - radius, y2, x1 + radius, y2,
+            x1, y2, x1, y2 - radius, x1, y1 + radius, x1, y1,
+        ]
+        canvas.create_polygon(
+            points, smooth=True, splinesteps=24,
+            fill=DROPZONE_FILL, outline=DROPZONE_BORDER, width=2, dash=(7, 5),
+        )
+        self.selection_label.configure(wraplength=max(1, width - 40))
+
+    def _label(self, parent, text, *, fg=TEXT, size=14, bold=False):
+        return ctk.CTkLabel(
+            parent, text=text, text_color=fg, anchor="w", justify="left",
+            font=ctk.CTkFont(self.family, size, "bold" if bold else "normal"),
         )
 
     def _pack_wrapped(self, label, parent, **options):
@@ -133,32 +194,18 @@ class PlyGui:
         label.pack(fill="x", **options)
 
         def update_wrap(event):
-            target = max(1, event.width - 2 * parent.winfo_pixels(parent.cget("padx")))
+            target = max(1, event.width - 48)
             if label.cget("wraplength") != target:
                 label.configure(wraplength=target)
 
         parent.bind("<Configure>", update_wrap, add="+")
 
-    def _button(self, parent, text, command, *, primary=False, bg=PALE_GREEN):
-        return tk.Button(
-            parent,
-            text=text,
-            command=command,
-            font=(self.family, 18, "bold") if primary else self.button_font,
-            bg=GREEN if primary else bg,
-            fg=WHITE if primary else TEXT,
-            activebackground=GREEN_ACTIVE if primary else "#D5E9DB",
-            activeforeground=WHITE if primary else TEXT,
-            disabledforeground="#C3D6CE" if primary else "#65786E",
-            relief="flat",
-            overrelief="flat",
-            borderwidth=0,
-            highlightthickness=2,
-            highlightbackground=parent.cget("bg"),
-            highlightcolor=FOCUS,
-            padx=12,
-            pady=6,
-            takefocus=True,
+    def _button(self, parent, text, command, *, fg_color=SECONDARY, hover_color=SECONDARY_HOVER):
+        return ctk.CTkButton(
+            parent, text=text, command=command, height=56, corner_radius=12,
+            fg_color=fg_color, hover_color=hover_color, text_color=TEXT,
+            text_color_disabled=SECONDARY_DISABLED_TEXT,
+            font=ctk.CTkFont(self.family, 15, "bold"),
         )
 
     def _choose_file(self):
@@ -175,11 +222,17 @@ class PlyGui:
         if path:
             self._select("folder", path)
 
+    def _set_start_enabled(self, enabled):
+        self.start_button.configure(
+            state="normal" if enabled else "disabled",
+            fg_color=ACCENT if enabled else ACCENT_DISABLED,
+        )
+
     def _select(self, mode, path):
         self.selection = (mode, path)
         self._clear_feedback()
         self.selection_label.configure(text=Path(path).name or path, fg=TEXT)
-        self.start_button.configure(state="normal")
+        self._set_start_enabled(True)
         self.start_button.focus_set()
 
     def _clear_feedback(self):
@@ -196,26 +249,28 @@ class PlyGui:
         self.selection = None
         self._clear_feedback()
         self.selection_label.configure(text=NO_SELECTION, fg=MUTED)
-        self.start_button.configure(state="disabled")
+        self._set_start_enabled(False)
         self.file_button.focus_set()
 
-    def _set_feedback(self, message, *, bg=WHITE, fg=TEXT):
-        self.feedback.configure(bg=bg)
-        self.status_label.configure(text=message, bg=bg, fg=fg)
-        self.feedback.pack(fill="x", pady=(12, 0))
+    def _set_feedback(self, message, *, bg=CARD, fg=TEXT):
+        self.feedback.configure(fg_color=bg)
+        self.status_label.configure(text=message, text_color=fg)
+        self.feedback.pack(fill="x", pady=(14, 0))
 
     def _start_conversion(self):
         mode, path = self.selection
         self._clear_feedback()
-        for button in (self.file_button, self.folder_button, self.start_button):
+        for button in (self.file_button, self.folder_button):
             button.configure(state="disabled")
+        self._set_start_enabled(False)
         self._set_feedback(WAIT_MESSAGE)
-        self.progress_bar.pack(fill="x", pady=(8, 0))
+        self.progress_bar.pack(fill="x", pady=(10, 0))
         if mode == "folder":
-            self.progress_bar.configure(mode="indeterminate", value=0)
-            self.progress_bar.start(15)
+            self.progress_bar.configure(mode="indeterminate")
+            self.progress_bar.start()
         else:
-            self.progress_bar.configure(mode="determinate", value=0)
+            self.progress_bar.configure(mode="determinate")
+            self.progress_bar.set(0)
 
         events = SimpleQueue()
         # × で画面が閉じても、保存と元ファイルの退避は途中で打ち切らない。
@@ -254,7 +309,7 @@ class PlyGui:
                 self.root.after(60, self._poll_conversion, events)
                 return
             if event == "progress":
-                self.progress_bar.configure(value=value)
+                self.progress_bar.set(value / 100)
             else:
                 self._finish_conversion(event, value)
                 return
@@ -265,16 +320,16 @@ class PlyGui:
         self.file_button.configure(state="normal")
         self.folder_button.configure(state="normal")
         if event == "error":
-            self._set_feedback(convert_core.friendly_error_message(value), bg=PALE_WARNING, fg=WARNING)
-            self.start_button.configure(state="normal")
+            self._set_feedback(convert_core.friendly_error_message(value), bg=WARNING_BG, fg=WARNING)
+            self._set_start_enabled(True)
             self.file_button.focus_set()
             return
 
         saved_path, self.output_folder = value
-        self._set_feedback("完了しました", bg=PALE_GREEN, fg=GREEN)
+        self._set_feedback("✓ 完了しました", bg=SUCCESS_BG, fg=SUCCESS)
         self.path_label.configure(text=f"保存先　{saved_path}")
-        self.path_label.pack(fill="x", pady=(3, 0))
-        self.result_actions.pack(fill="x", pady=(10, 0))
+        self.path_label.pack(fill="x", pady=(6, 0))
+        self.result_actions.pack(fill="x", pady=(12, 0))
         self.open_button.configure(state="normal")
         self.open_button.focus_set()
 
@@ -301,11 +356,13 @@ class PlyGui:
         self.open_request = None
         self.open_button.configure(state="normal")
         if not opened:
-            self.open_error.pack(fill="x", pady=(8, 0))
+            self.open_error.pack(fill="x", pady=(10, 0))
 
 
 def main():
-    root = tk.Tk()
+    ctk.set_appearance_mode("light")
+    ctk.set_default_color_theme("blue")
+    root = ctk.CTk()
     PlyGui(root)
     root.mainloop()
 
