@@ -1,0 +1,33 @@
+name: build-ply-exe
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: ply-gui
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install pillow pyinstaller
+
+      - name: Run conversion core tests (Windows)
+        run: python -m unittest -v test_convert_core
+
+      - name: Build single-file windowed exe
+        run: pyinstaller --onefile --windowed --name PlyColorTool ply_gui.py
+
+      - name: Upload exe artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PlyColorTool-exe
+          path: ply-gui/dist/PlyColorTool.exe
+          if-no-files-found: error
